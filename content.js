@@ -1,10 +1,13 @@
 // X Glassmorphism — individual element controls (all start at 0)
 // + HTML animated wallpaper support via sandboxed iframe
+// + Static / Animated mode toggle + basic video support
 
 const DEFAULTS = {
   enabled: true,
+  bgMode: "static",
   bgImage: "",
   bgHtml: "",
+  bgVideo: "",
   blurAmount: 8,
   textColor: "#ffffff",
   textOpacity: 1,
@@ -74,6 +77,35 @@ function updateHtmlWallpaper(html) {
   }
 }
 
+function updateVideoWallpaper(videoSrc) {
+  let video = document.getElementById("x-glass-video-bg");
+  if (videoSrc && videoSrc.trim()) {
+    if (!video) {
+      video = document.createElement("video");
+      video.id = "x-glass-video-bg";
+      video.muted = true;
+      video.loop = true;
+      video.autoplay = true;
+      video.playsInline = true;
+      video.style.cssText = [
+        "position: fixed !important",
+        "inset: 0 !important",
+        "z-index: -1 !important",
+        "pointer-events: none !important",
+        "width: 100% !important",
+        "height: 100% !important",
+        "object-fit: cover !important",
+        "background: #000 !important"
+      ].join("; ");
+      (document.body || document.documentElement).appendChild(video);
+    }
+    video.src = videoSrc;
+    video.play().catch(() => {});
+  } else if (video) {
+    video.remove();
+  }
+}
+
 function applySettings(settings) {
   const s = { ...DEFAULTS, ...settings };
 
@@ -91,10 +123,17 @@ function applySettings(settings) {
       body, #react-root, main { background-color: unset !important; }
     `;
     updateHtmlWallpaper("");
+    updateVideoWallpaper("");
     return;
   }
 
-  updateHtmlWallpaper(s.bgHtml || "");
+  const mode = s.bgMode || "static";
+  const useHtml = mode === "animated" && s.bgHtml && s.bgHtml.trim();
+  const useVideo = mode === "animated" && s.bgVideo && s.bgVideo.trim();
+  const useImage = mode === "static" && s.bgImage;
+
+  updateHtmlWallpaper(useHtml ? s.bgHtml : "");
+  updateVideoWallpaper(useVideo ? s.bgVideo : "");
 
   const textRgba = hexToRgba(s.textColor, s.textOpacity);
   const timelineRgba = hexToRgba(s.overlayColor, s.timelineOpacity);
@@ -116,7 +155,7 @@ function applySettings(settings) {
   const primaryRgba = hexToRgba(s.overlayColor, s.primaryColumnOpacity);
   const sidebarRgba = hexToRgba(s.overlayColor, s.sidebarColumnOpacity);
 
-  const bgImageRule = (s.bgHtml && s.bgHtml.trim()) ? "none" : (s.bgImage ? `url("${s.bgImage}")` : "none");
+  const bgImageRule = (useHtml || useVideo) ? "none" : (useImage ? `url("${s.bgImage}")` : "none");
 
   style.textContent = `
     body::before {
@@ -217,11 +256,12 @@ function applySettings(settings) {
 }
 
 function loadAndApply() {
-  chrome.storage.local.get(["bgImage", "bgHtml"], (local) => {
+  chrome.storage.local.get(["bgImage", "bgHtml", "bgVideo"], (local) => {
     chrome.storage.sync.get(DEFAULTS, (items) => {
       const bg = local.bgImage || items.bgImage || "";
       const html = local.bgHtml || "";
-      applySettings({ ...items, bgImage: bg, bgHtml: html });
+      const video = local.bgVideo || "";
+      applySettings({ ...items, bgImage: bg, bgHtml: html, bgVideo: video });
     });
   });
 }
