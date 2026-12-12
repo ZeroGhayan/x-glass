@@ -7,17 +7,6 @@
   </style>
 </head>
 <body>
-<script>
-window.addEventListener("message", (event) => {
-  if (!event.data || event.data.type !== "x-glass-html") return;
-  const html = event.data.html || "";
-  if (!html.trim()) return;
-
-  // Replace the entire document content with the wallpaper HTML
-  document.open();
-  document.write(html);
-  document.close();
-});
-</script>
+<script src="wallpaper-runner.js"></script>
 </body>
 </html>
