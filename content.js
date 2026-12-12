@@ -1,5 +1,5 @@
 // X Glassmorphism — individual element controls (all start at 0)
-// + HTML animated wallpaper support via iframe
+// + HTML animated wallpaper support via iframe (blob URL)
 
 const DEFAULTS = {
   enabled: true,
@@ -9,7 +9,6 @@ const DEFAULTS = {
   textColor: "#ffffff",
   textOpacity: 1,
   overlayColor: "#000000",
-  // Individual areas (all start at 0)
   timelineOpacity: 0,
   toolbarMainOpacity: 0,
   toolbarReplyOpacity: 0,
@@ -54,12 +53,35 @@ function updateHtmlWallpaper(html) {
         "pointer-events: none !important",
         "width: 100% !important",
         "height: 100% !important",
-        "background: transparent !important"
+        "background: #000 !important"
       ].join("; ");
       (document.body || document.documentElement).appendChild(iframe);
     }
-    iframe.srcdoc = html;
+
+    try {
+      const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      if (iframe.dataset.blobUrl) {
+        URL.revokeObjectURL(iframe.dataset.blobUrl);
+      }
+      iframe.dataset.blobUrl = url;
+      iframe.src = url;
+
+      iframe.onload = () => {
+        try {
+          const win = iframe.contentWindow;
+          if (win) {
+            win.dispatchEvent(new Event("resize"));
+          }
+        } catch (e) {}
+      };
+    } catch (err) {
+      iframe.srcdoc = html;
+    }
   } else if (iframe) {
+    if (iframe.dataset.blobUrl) {
+      URL.revokeObjectURL(iframe.dataset.blobUrl);
+    }
     iframe.remove();
   }
 }
@@ -84,7 +106,6 @@ function applySettings(settings) {
     return;
   }
 
-  // HTML wallpaper takes priority over image
   updateHtmlWallpaper(s.bgHtml || "");
 
   const textRgba = hexToRgba(s.textColor, s.textOpacity);
@@ -127,98 +148,79 @@ function applySettings(settings) {
       color: ${textRgba} !important;
     }
 
-    /* Timeline posts */
     article,
     [data-testid="tweet"] {
       background-color: ${timelineRgba} !important;
     }
 
-    /* Composer area — outer container with progressbar */
     div.r-kemksi.r-184en5c:has(> div > [role="progressbar"]) {
       background-color: ${composerAreaRgba} !important;
     }
 
-    /* Toolbar container (r-jumn1c r-kemksi) */
     div.r-jumn1c.r-kemksi:has([data-testid="toolBar"]) {
       background-color: ${toolbarContainerRgba} !important;
     }
 
-    /* Toolbar main icons area */
     div[data-testid="toolBar"] nav[role="navigation"] {
       background-color: ${toolbarMainRgba} !important;
     }
 
-    /* Toolbar reply permission button */
     button[aria-label="Qualquer pessoa pode responder"] {
       background-color: ${toolbarReplyRgba} !important;
     }
 
-    /* Toolbar post button area */
     button[data-testid="tweetButtonInline"] {
       background-color: ${toolbarPostRgba} !important;
     }
 
-    /* Left navigation */
     nav[aria-label="Principal"],
     nav[aria-label="Primary"] {
       background-color: ${navRgba} !important;
     }
 
-    /* Top tabs — fixed transparent */
     nav[aria-live="polite"][role="navigation"] div[role="tablist"] {
       background-color: transparent !important;
     }
 
-    /* Premium only */
     div.r-kemksi.r-1kqtdi0:has(aside[aria-label="Assine o Premium"]),
     aside[aria-label="Assine o Premium"] {
       background-color: ${premiumRgba} !important;
     }
 
-    /* Trends only — card with "Assuntos do momento" */
     div.r-kemksi.r-1kqtdi0:has([aria-label="Timeline: Assuntos do momento"]),
     section:has([aria-label="Timeline: Assuntos do momento"]) {
       background-color: ${trendsRgba} !important;
     }
 
-    /* Who to follow */
     div.r-kemksi.r-1kqtdi0:has(aside[aria-label="Quem seguir"]),
     aside[aria-label="Quem seguir"] {
       background-color: ${whoRgba} !important;
     }
 
-    /* Search levels */
-    /* Outer */
     div:has(> div > div > form[aria-label="Buscar"]) {
       background-color: ${searchOuterRgba} !important;
     }
-    /* Form */
     form[aria-label="Buscar"] {
       background-color: ${searchFormRgba} !important;
     }
-    /* Inner r-kemksi */
     form[aria-label="Buscar"] div.r-kemksi,
     div.r-kemksi:has([data-testid="SearchBox_Search_Input"]) {
       background-color: ${searchKemksiRgba} !important;
     }
-    /* Label area */
     [data-testid="SearchBox_Search_Input_label"] {
       background-color: ${searchInnerRgba} !important;
     }
 
-    /* Primary and Sidebar columns — always transparent */
     [data-testid="primaryColumn"],
     [data-testid="sidebarColumn"] {
       background-color: transparent !important;
     }
 
-    /* Force main containers transparent by default */
     body, #react-root, main {
       background-color: transparent !important;
       background: transparent !important;
     }
 
-    /* No blur for now */
     .public-DraftStyleDefault-block,
     .public-DraftEditor-content {
       /* intentionally empty */
@@ -236,7 +238,6 @@ function loadAndApply() {
   });
 }
 
-// Apply only after X has finished booting.
 function whenXReady(cb) {
   let done = false;
   const fire = () => {
