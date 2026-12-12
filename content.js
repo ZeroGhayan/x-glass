@@ -1,5 +1,5 @@
 // X Glassmorphism — individual element controls (all start at 0)
-// + HTML animated wallpaper support via direct DOM injection
+// + HTML animated wallpaper support via extension iframe runner
 
 const DEFAULTS = {
   enabled: true,
@@ -39,63 +39,38 @@ function hexToRgba(hex, opacity) {
 }
 
 function updateHtmlWallpaper(html) {
-  let container = document.getElementById("x-glass-html-bg");
+  let iframe = document.getElementById("x-glass-html-bg");
   if (html && html.trim()) {
-    if (!container) {
-      container = document.createElement("div");
-      container.id = "x-glass-html-bg";
-      container.style.cssText = [
+    if (!iframe) {
+      iframe = document.createElement("iframe");
+      iframe.id = "x-glass-html-bg";
+      iframe.src = chrome.runtime.getURL("wallpaper-runner.html");
+      iframe.style.cssText = [
         "position: fixed !important",
         "inset: 0 !important",
         "z-index: -1 !important",
+        "border: none !important",
         "pointer-events: none !important",
         "width: 100% !important",
         "height: 100% !important",
-        "overflow: hidden !important",
         "background: #000 !important"
       ].join("; ");
-      (document.body || document.documentElement).appendChild(container);
+      (document.body || document.documentElement).appendChild(iframe);
     }
 
-    // Parse the HTML and inject body content + re-execute scripts
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(html, "text/html");
+    const send = () => {
+      try {
+        iframe.contentWindow.postMessage({ type: "x-glass-html", html }, "*");
+      } catch (e) {}
+    };
 
-    // Clear previous
-    container.innerHTML = "";
-
-    // Copy styles
-    doc.querySelectorAll("style").forEach(style => {
-      container.appendChild(style.cloneNode(true));
-    });
-
-    // Copy body children except scripts
-    const body = doc.body;
-    if (body) {
-      Array.from(body.childNodes).forEach(node => {
-        if (node.nodeName !== "SCRIPT") {
-          container.appendChild(node.cloneNode(true));
-        }
-      });
+    if (iframe.contentDocument && iframe.contentDocument.readyState === "complete") {
+      send();
+    } else {
+      iframe.onload = send;
     }
-
-    // Re-execute scripts (important for canvas animations)
-    doc.querySelectorAll("script").forEach(oldScript => {
-      const newScript = document.createElement("script");
-      if (oldScript.src) {
-        newScript.src = oldScript.src;
-      } else {
-        newScript.textContent = oldScript.textContent;
-      }
-      container.appendChild(newScript);
-    });
-
-    // Force a resize event so canvas wallpapers pick up size
-    setTimeout(() => {
-      window.dispatchEvent(new Event("resize"));
-    }, 100);
-  } else if (container) {
-    container.remove();
+  } else if (iframe) {
+    iframe.remove();
   }
 }
 
