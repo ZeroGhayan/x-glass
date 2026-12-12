@@ -1,5 +1,6 @@
 const DEFAULTS = {
   enabled: true,
+  bgMode: "static",
   bgImage: "",
   blurAmount: 8,
   textColor: "#ffffff",
@@ -28,6 +29,20 @@ const SLIDERS = [
   "premiumOpacity", "trendsOpacity", "whoToFollowOpacity"
 ];
 
+function updateModeUI(mode) {
+  const staticSec = document.getElementById("staticSection");
+  const animSec = document.getElementById("animatedSection");
+  if (mode === "animated") {
+    staticSec.style.display = "none";
+    animSec.style.display = "block";
+    document.getElementById("modeAnimated").checked = true;
+  } else {
+    staticSec.style.display = "block";
+    animSec.style.display = "none";
+    document.getElementById("modeStatic").checked = true;
+  }
+}
+
 function updatePreview(src) {
   const img = document.getElementById("preview");
   if (src && !src.startsWith("data:text")) {
@@ -42,16 +57,19 @@ function updatePreview(src) {
 function updateHtmlStatus(html) {
   const el = document.getElementById("htmlStatus");
   if (html && html.trim()) {
-    el.textContent = "HTML wallpaper loaded (" + Math.round(html.length / 1024) + " KB). It will appear behind X.";
+    el.textContent = "Animated wallpaper loaded (" + Math.round(html.length / 1024) + " KB).";
   } else {
     el.textContent = "";
   }
 }
 
 function load() {
-  chrome.storage.local.get(["bgImage", "bgHtml"], (local) => {
+  chrome.storage.local.get(["bgImage", "bgHtml", "bgVideo"], (local) => {
     chrome.storage.sync.get(DEFAULTS, (items) => {
       document.getElementById("enabled").checked = items.enabled !== false;
+      const mode = items.bgMode || "static";
+      updateModeUI(mode);
+
       const bg = local.bgImage || items.bgImage || "";
       document.getElementById("bgImage").value = bg.startsWith("data:") ? "" : bg;
       document.getElementById("overlayColor").value = items.overlayColor;
@@ -72,8 +90,10 @@ function load() {
 }
 
 function save() {
+  const mode = document.querySelector('input[name="bgMode"]:checked')?.value || "static";
   const settings = {
     enabled: document.getElementById("enabled").checked,
+    bgMode: mode,
     textColor: document.getElementById("textColor").value,
     textOpacity: Number(document.getElementById("textOpacity").value),
     overlayColor: document.getElementById("overlayColor").value
@@ -92,13 +112,15 @@ function save() {
   setTimeout(() => document.getElementById("status").textContent = "", 1500);
 }
 
+document.getElementById("modeStatic").addEventListener("change", () => { updateModeUI("static"); save(); });
+document.getElementById("modeAnimated").addEventListener("change", () => { updateModeUI("animated"); save(); });
+
 document.getElementById("file").addEventListener("change", (e) => {
   const file = e.target.files[0];
   if (!file) return;
   const reader = new FileReader();
   reader.onload = () => {
-    // Setting an image clears any HTML wallpaper
-    chrome.storage.local.set({ bgImage: reader.result, bgHtml: "" }, () => {
+    chrome.storage.local.set({ bgImage: reader.result, bgHtml: "", bgVideo: "" }, () => {
       document.getElementById("status").textContent = "Background image saved!";
       document.getElementById("bgImage").value = "";
       updatePreview(reader.result);
@@ -112,17 +134,30 @@ document.getElementById("htmlFile").addEventListener("change", (e) => {
   const file = e.target.files[0];
   if (!file) return;
   const reader = new FileReader();
+  const isVideo = file.type.startsWith("video/") || /\.(mp4|webm)$/i.test(file.name);
+  const isHtml = file.type === "text/html" || /\.html?$/i.test(file.name);
+
   reader.onload = () => {
-    const html = reader.result;
-    // Setting HTML clears any image wallpaper
-    chrome.storage.local.set({ bgHtml: html, bgImage: "" }, () => {
-      document.getElementById("status").textContent = "HTML wallpaper saved!";
-      document.getElementById("bgImage").value = "";
-      updatePreview("");
-      updateHtmlStatus(html);
-    });
+    if (isVideo) {
+      chrome.storage.local.set({ bgVideo: reader.result, bgHtml: "", bgImage: "" }, () => {
+        document.getElementById("status").textContent = "Video wallpaper saved!";
+        updateHtmlStatus("Video loaded");
+      });
+    } else if (isHtml) {
+      chrome.storage.local.set({ bgHtml: reader.result, bgImage: "", bgVideo: "" }, () => {
+        document.getElementById("status").textContent = "HTML wallpaper saved!";
+        updateHtmlStatus(reader.result);
+      });
+    } else {
+      // Treat as image (GIF etc.)
+      chrome.storage.local.set({ bgImage: reader.result, bgHtml: "", bgVideo: "" }, () => {
+        document.getElementById("status").textContent = "Animated image saved!";
+        updatePreview(reader.result);
+      });
+    }
   };
-  reader.readAsText(file);
+  if (isHtml) reader.readAsText(file);
+  else reader.readAsDataURL(file);
 });
 
 document.getElementById("clear").addEventListener("click", () => {
@@ -135,8 +170,8 @@ document.getElementById("clear").addEventListener("click", () => {
 });
 
 document.getElementById("clearHtml").addEventListener("click", () => {
-  chrome.storage.local.set({ bgHtml: "" }, () => {
-    document.getElementById("status").textContent = "HTML wallpaper cleared.";
+  chrome.storage.local.set({ bgHtml: "", bgVideo: "" }, () => {
+    document.getElementById("status").textContent = "Animated wallpaper cleared.";
     document.getElementById("htmlFile").value = "";
     updateHtmlStatus("");
   });
