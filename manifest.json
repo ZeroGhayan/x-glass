@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "X Glassmorphism",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Custom background image or animated HTML wallpaper + transparent cards, blur and text color for X (Twitter). Works locally, no data collection.",
   "permissions": [
     "storage"
@@ -33,9 +33,15 @@
       "run_at": "document_idle"
     }
   ],
+  "sandbox": {
+    "pages": ["sandbox.html"]
+  },
+  "content_security_policy": {
+    "sandbox": "sandbox allow-scripts allow-forms allow-popups allow-modals; script-src 'self' 'unsafe-inline' 'unsafe-eval'; child-src 'self';"
+  },
   "web_accessible_resources": [
     {
-      "resources": ["wallpaper-runner.html", "wallpaper-runner.js"],
+      "resources": ["sandbox.html"],
       "matches": ["https://x.com/*", "https://twitter.com/*"]
     }
   ],
