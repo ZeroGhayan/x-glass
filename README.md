@@ -2,7 +2,7 @@
 
 Extensão simples para o X (Twitter) que aplica:
 
-- Imagem de fundo personalizada
+- Imagem de fundo personalizada **ou** papel de parede HTML animado
 - Cards e sidebars transparentes com blur
 - Controle de cor e opacidade do texto e do overlay
 
@@ -27,12 +27,19 @@ Arquivos `.crx` podem ser gerados pelo Chrome (botão “Empacotar extensão” 
 
 ## Como usar
 
-1. Clique no ícone da extensão.
-2. **Selecione uma imagem local** (botão de arquivo) **ou** cole a URL de uma imagem.
-3. Ajuste blur, opacidade dos cards, sidebar, navegação e cor do texto.
-4. As mudanças aplicam na hora nas abas do X.
+1. Clique no ícone da extensão (ou abra as Opções).
+2. **Imagem**: selecione um arquivo local ou cole uma URL.
+3. **Papel de parede HTML animado**: nas Opções, envie um arquivo `.html` auto-contido (com CSS/JS embutidos). Ele será exibido em um iframe de fundo em tela cheia.
+4. Ajuste opacidade dos cards, sidebar, navegação e cor do texto.
+5. As mudanças aplicam na hora nas abas do X.
 
-A imagem local fica salva apenas no seu navegador (não é enviada para lugar nenhum).
+A imagem ou o HTML fica salvo apenas no seu navegador (não é enviado para lugar nenhum).
+
+### Dicas para HTML wallpapers
+
+- Prefira arquivos auto-contidos (CSS e JS inline ou em data URLs).
+- Recursos externos com caminhos relativos podem não carregar dentro do iframe.
+- O iframe tem `pointer-events: none`, então não interfere com a interação no X.
 
 ## Permissões
 
