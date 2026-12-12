@@ -1,5 +1,5 @@
 // X Glassmorphism — individual element controls (all start at 0)
-// + HTML animated wallpaper support via extension iframe runner
+// + HTML animated wallpaper support via isolated-world execution
 
 const DEFAULTS = {
   enabled: true,
@@ -39,38 +39,63 @@ function hexToRgba(hex, opacity) {
 }
 
 function updateHtmlWallpaper(html) {
-  let iframe = document.getElementById("x-glass-html-bg");
+  let container = document.getElementById("x-glass-html-bg");
   if (html && html.trim()) {
-    if (!iframe) {
-      iframe = document.createElement("iframe");
-      iframe.id = "x-glass-html-bg";
-      iframe.src = chrome.runtime.getURL("wallpaper-runner.html");
-      iframe.style.cssText = [
+    if (!container) {
+      container = document.createElement("div");
+      container.id = "x-glass-html-bg";
+      container.style.cssText = [
         "position: fixed !important",
         "inset: 0 !important",
         "z-index: -1 !important",
-        "border: none !important",
         "pointer-events: none !important",
         "width: 100% !important",
         "height: 100% !important",
+        "overflow: hidden !important",
         "background: #000 !important"
       ].join("; ");
-      (document.body || document.documentElement).appendChild(iframe);
+      (document.body || document.documentElement).appendChild(container);
     }
 
-    const send = () => {
+    // Parse HTML
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(html, "text/html");
+
+    // Clear previous content
+    container.innerHTML = "";
+
+    // Inject styles
+    doc.querySelectorAll("style").forEach(style => {
+      container.appendChild(style.cloneNode(true));
+    });
+
+    // Inject non-script body content (canvas, etc.)
+    if (doc.body) {
+      Array.from(doc.body.childNodes).forEach(node => {
+        if (node.nodeName !== "SCRIPT") {
+          container.appendChild(node.cloneNode(true));
+        }
+      });
+    }
+
+    // Extract and execute scripts in this isolated world (not subject to page CSP)
+    doc.querySelectorAll("script").forEach(oldScript => {
+      if (oldScript.src) return; // skip external for now
+      const code = oldScript.textContent || "";
+      if (!code.trim()) return;
       try {
-        iframe.contentWindow.postMessage({ type: "x-glass-html", html }, "*");
-      } catch (e) {}
-    };
+        // Execute in content-script context so it can see the injected canvas
+        const fn = new Function(code);
+        fn();
+      } catch (err) {
+        console.error("X Glass wallpaper script error:", err);
+      }
+    });
 
-    if (iframe.contentDocument && iframe.contentDocument.readyState === "complete") {
-      send();
-    } else {
-      iframe.onload = send;
-    }
-  } else if (iframe) {
-    iframe.remove();
+    // Trigger resize so canvases pick up size
+    setTimeout(() => window.dispatchEvent(new Event("resize")), 50);
+  } else if (container) {
+    container.remove();
   }
 }
 
