@@ -30,7 +30,7 @@ const SLIDERS = [
 
 function updatePreview(src) {
   const img = document.getElementById("preview");
-  if (src) {
+  if (src && !src.startsWith("data:text")) {
     img.src = src;
     img.style.display = "block";
   } else {
@@ -39,14 +39,24 @@ function updatePreview(src) {
   }
 }
 
+function updateHtmlStatus(html) {
+  const el = document.getElementById("htmlStatus");
+  if (html && html.trim()) {
+    el.textContent = "HTML wallpaper loaded (" + Math.round(html.length / 1024) + " KB). It will appear behind X.";
+  } else {
+    el.textContent = "";
+  }
+}
+
 function load() {
-  chrome.storage.local.get(["bgImage"], (local) => {
+  chrome.storage.local.get(["bgImage", "bgHtml"], (local) => {
     chrome.storage.sync.get(DEFAULTS, (items) => {
       document.getElementById("enabled").checked = items.enabled !== false;
       const bg = local.bgImage || items.bgImage || "";
       document.getElementById("bgImage").value = bg.startsWith("data:") ? "" : bg;
       document.getElementById("overlayColor").value = items.overlayColor;
       updatePreview(bg);
+      updateHtmlStatus(local.bgHtml || "");
 
       SLIDERS.forEach(id => {
         const el = document.getElementById(id);
@@ -87,13 +97,32 @@ document.getElementById("file").addEventListener("change", (e) => {
   if (!file) return;
   const reader = new FileReader();
   reader.onload = () => {
-    chrome.storage.local.set({ bgImage: reader.result }, () => {
-      document.getElementById("status").textContent = "Background saved!";
+    // Setting an image clears any HTML wallpaper
+    chrome.storage.local.set({ bgImage: reader.result, bgHtml: "" }, () => {
+      document.getElementById("status").textContent = "Background image saved!";
       document.getElementById("bgImage").value = "";
       updatePreview(reader.result);
+      updateHtmlStatus("");
     });
   };
   reader.readAsDataURL(file);
+});
+
+document.getElementById("htmlFile").addEventListener("change", (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const html = reader.result;
+    // Setting HTML clears any image wallpaper
+    chrome.storage.local.set({ bgHtml: html, bgImage: "" }, () => {
+      document.getElementById("status").textContent = "HTML wallpaper saved!";
+      document.getElementById("bgImage").value = "";
+      updatePreview("");
+      updateHtmlStatus(html);
+    });
+  };
+  reader.readAsText(file);
 });
 
 document.getElementById("clear").addEventListener("click", () => {
@@ -102,6 +131,14 @@ document.getElementById("clear").addEventListener("click", () => {
     document.getElementById("file").value = "";
     document.getElementById("bgImage").value = "";
     updatePreview("");
+  });
+});
+
+document.getElementById("clearHtml").addEventListener("click", () => {
+  chrome.storage.local.set({ bgHtml: "" }, () => {
+    document.getElementById("status").textContent = "HTML wallpaper cleared.";
+    document.getElementById("htmlFile").value = "";
+    updateHtmlStatus("");
   });
 });
 

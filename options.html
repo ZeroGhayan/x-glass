@@ -16,6 +16,7 @@
     .section { margin-top: 24px; padding-top: 12px; border-top: 1px solid #333; }
     #preview { max-width: 120px; max-height: 80px; border-radius: 6px; margin-left: 12px; object-fit: cover; border: 1px solid #444; }
     .bg-row { display: flex; align-items: flex-start; gap: 12px; }
+    .html-note { font-size: 12px; color: #aaa; margin-top: 6px; }
   </style>
 </head>
 <body>
@@ -38,6 +39,14 @@
       </div>
       <img id="preview" alt="Preview" style="display:none;">
     </div>
+  </div>
+
+  <div class="section">
+    <label>Animated HTML wallpaper</label>
+    <input type="file" id="htmlFile" accept=".html,.htm,text/html">
+    <div class="html-note">Upload a self-contained HTML file (animations, CSS, JS). It will be shown as a full-screen background behind X. External relative resources may not load.</div>
+    <div id="htmlStatus" class="html-note" style="margin-top:8px;"></div>
+    <button id="clearHtml" style="margin-top:8px;">Clear HTML wallpaper</button>
   </div>
 
   <div class="section">
