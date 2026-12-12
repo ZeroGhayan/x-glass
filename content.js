@@ -1,8 +1,10 @@
 // X Glassmorphism — individual element controls (all start at 0)
+// + HTML animated wallpaper support via iframe
 
 const DEFAULTS = {
   enabled: true,
   bgImage: "",
+  bgHtml: "",
   blurAmount: 8,
   textColor: "#ffffff",
   textOpacity: 1,
@@ -37,6 +39,31 @@ function hexToRgba(hex, opacity) {
   return `rgba(${r}, ${g}, ${b}, ${opacity})`;
 }
 
+function updateHtmlWallpaper(html) {
+  let iframe = document.getElementById("x-glass-html-bg");
+  if (html && html.trim()) {
+    if (!iframe) {
+      iframe = document.createElement("iframe");
+      iframe.id = "x-glass-html-bg";
+      iframe.setAttribute("sandbox", "allow-scripts allow-same-origin");
+      iframe.style.cssText = [
+        "position: fixed !important",
+        "inset: 0 !important",
+        "z-index: -1 !important",
+        "border: none !important",
+        "pointer-events: none !important",
+        "width: 100% !important",
+        "height: 100% !important",
+        "background: transparent !important"
+      ].join("; ");
+      (document.body || document.documentElement).appendChild(iframe);
+    }
+    iframe.srcdoc = html;
+  } else if (iframe) {
+    iframe.remove();
+  }
+}
+
 function applySettings(settings) {
   const s = { ...DEFAULTS, ...settings };
 
@@ -45,7 +72,6 @@ function applySettings(settings) {
   if (!style) {
     style = document.createElement("style");
     style.id = styleId;
-    // Injected late (see whenXReady) so X boots exactly as without the extension.
     (document.head || document.documentElement).appendChild(style);
   }
 
@@ -54,8 +80,12 @@ function applySettings(settings) {
       body::before { display: none !important; content: none !important; }
       body, #react-root, main { background-color: unset !important; }
     `;
+    updateHtmlWallpaper("");
     return;
   }
+
+  // HTML wallpaper takes priority over image
+  updateHtmlWallpaper(s.bgHtml || "");
 
   const textRgba = hexToRgba(s.textColor, s.textOpacity);
   const timelineRgba = hexToRgba(s.overlayColor, s.timelineOpacity);
@@ -77,6 +107,8 @@ function applySettings(settings) {
   const primaryRgba = hexToRgba(s.overlayColor, s.primaryColumnOpacity);
   const sidebarRgba = hexToRgba(s.overlayColor, s.sidebarColumnOpacity);
 
+  const bgImageRule = (s.bgHtml && s.bgHtml.trim()) ? "none" : (s.bgImage ? `url("${s.bgImage}")` : "none");
+
   style.textContent = `
     body::before {
       content: "";
@@ -87,7 +119,7 @@ function applySettings(settings) {
       background-size: cover;
       background-position: center;
       background-repeat: no-repeat;
-      background-image: ${s.bgImage ? `url("${s.bgImage}")` : "none"};
+      background-image: ${bgImageRule};
     }
 
     body, article, [data-testid="tweet"], [data-testid="tweetText"],
@@ -195,19 +227,16 @@ function applySettings(settings) {
 }
 
 function loadAndApply() {
-  chrome.storage.local.get(["bgImage"], (local) => {
+  chrome.storage.local.get(["bgImage", "bgHtml"], (local) => {
     chrome.storage.sync.get(DEFAULTS, (items) => {
       const bg = local.bgImage || items.bgImage || "";
-      applySettings({ ...items, bgImage: bg });
+      const html = local.bgHtml || "";
+      applySettings({ ...items, bgImage: bg, bgHtml: html });
     });
   });
 }
 
-// Apply only after X has finished booting. Enabling the extension after the
-// page loads is the only path where saving posts works, so we reproduce that
-// exact path: wait for the timeline column to exist, then for the browser to
-// be idle, and only then inject our <style>. Cost: X's own background shows
-// for a moment before the custom one.
+// Apply only after X has finished booting.
 function whenXReady(cb) {
   let done = false;
   const fire = () => {
