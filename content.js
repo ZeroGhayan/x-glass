@@ -1,5 +1,5 @@
 // X Glassmorphism — individual element controls (all start at 0)
-// + HTML animated wallpaper support via sandboxed iframe
+// + HTML animated wallpaper support via a sandboxed extension page (sandbox.html)
 // + Static / Animated mode toggle + basic video support
 
 const DEFAULTS = {
@@ -8,6 +8,10 @@ const DEFAULTS = {
   bgImage: "",
   bgHtml: "",
   bgVideo: "",
+  bgAnimImage: "",
+  bgAnimKind: "",
+  bgReduceMotion: true,
+  bgFps: 0,
   blurAmount: 8,
   textColor: "#ffffff",
   textOpacity: 1,
@@ -41,39 +45,86 @@ function hexToRgba(hex, opacity) {
   return `rgba(${r}, ${g}, ${b}, ${opacity})`;
 }
 
-function updateHtmlWallpaper(html) {
-  let iframe = document.getElementById("x-glass-html-bg");
-  if (html && html.trim()) {
-    if (!iframe) {
-      iframe = document.createElement("iframe");
-      iframe.id = "x-glass-html-bg";
-      iframe.src = chrome.runtime.getURL("sandbox.html");
-      iframe.style.cssText = [
-        "position: fixed !important",
-        "inset: 0 !important",
-        "z-index: -1 !important",
-        "border: none !important",
-        "pointer-events: none !important",
-        "width: 100% !important",
-        "height: 100% !important",
-        "background: #000 !important"
-      ].join("; ");
-      (document.body || document.documentElement).appendChild(iframe);
-    }
+// ---- HTML wallpaper -------------------------------------------------------
+// The wallpaper HTML never runs in the X page (X's CSP forbids inline scripts, and
+// we would not want untrusted scripts next to X anyway). It is rendered by
+// sandbox.html, a sandboxed extension page embedded as a fixed, click-through
+// iframe behind the UI. We talk to it only with postMessage:
+//   1. the sandbox page announces "x-glass-ready" once it has loaded,
+//   2. we answer with the HTML (re-sent only when the HTML actually changes),
+//   3. we send "x-glass-ctl" to pause (hidden tab / reduced motion) or cap FPS.
+let htmlFrame = null;
+let htmlFrameReady = false;
+let htmlSent = "";
+let htmlWanted = "";
+const htmlCtl = { reduceMotion: true, fps: 0 };
 
-    const send = () => {
-      try {
-        iframe.contentWindow.postMessage({ type: "x-glass-html", html }, "*");
-      } catch (e) {}
-    };
+function sendHtmlCtl() {
+  if (!htmlFrame || !htmlFrameReady) return;
+  const reduced = htmlCtl.reduceMotion && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  htmlFrame.contentWindow.postMessage(
+    { type: "x-glass-ctl", paused: document.hidden || reduced, fps: htmlCtl.fps },
+    "*"
+  );
+}
 
-    if (iframe.contentDocument && iframe.contentDocument.readyState === "complete") {
-      send();
-    } else {
-      iframe.onload = send;
-    }
-  } else if (iframe) {
-    iframe.remove();
+function flushHtml() {
+  if (!htmlFrame || !htmlFrameReady || !htmlWanted || htmlWanted === htmlSent) return;
+  htmlFrame.contentWindow.postMessage({ type: "x-glass-html", html: htmlWanted }, "*");
+  htmlSent = htmlWanted;
+  sendHtmlCtl();
+}
+
+window.addEventListener("message", (event) => {
+  if (!htmlFrame || event.source !== htmlFrame.contentWindow) return;
+  if (!event.data || event.data.type !== "x-glass-ready") return;
+  htmlFrameReady = true;
+  htmlSent = ""; // a (re)loaded sandbox page has nothing yet
+  flushHtml();
+  sendHtmlCtl();
+});
+
+document.addEventListener("visibilitychange", sendHtmlCtl);
+window.matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", sendHtmlCtl);
+
+function removeHtmlFrame() {
+  if (htmlFrame) htmlFrame.remove();
+  htmlFrame = null;
+  htmlFrameReady = false;
+  htmlSent = "";
+}
+
+function updateHtmlWallpaper(html, opts) {
+  htmlWanted = html && html.trim() ? html : "";
+  if (opts) {
+    htmlCtl.reduceMotion = opts.reduceMotion !== false;
+    htmlCtl.fps = Number(opts.fps) || 0;
+  }
+  if (!htmlWanted) {
+    removeHtmlFrame();
+    return;
+  }
+  if (htmlFrame && !htmlFrame.isConnected) removeHtmlFrame(); // X's React tree dropped it
+  if (!htmlFrame) {
+    htmlFrame = document.createElement("iframe");
+    htmlFrame.id = "x-glass-html-bg";
+    htmlFrame.src = chrome.runtime.getURL("sandbox.html");
+    htmlFrame.setAttribute("aria-hidden", "true");
+    htmlFrame.tabIndex = -1;
+    htmlFrame.style.cssText = [
+      "position: fixed !important",
+      "inset: 0 !important",
+      "z-index: -1 !important",
+      "border: none !important",
+      "pointer-events: none !important",
+      "width: 100% !important",
+      "height: 100% !important",
+      "background: #000 !important"
+    ].join("; ");
+    (document.body || document.documentElement).appendChild(htmlFrame);
+  } else {
+    flushHtml();
+    sendHtmlCtl();
   }
 }
 
@@ -127,12 +178,22 @@ function applySettings(settings) {
     return;
   }
 
+  // Each source keeps its own storage key, so switching modes never loses a
+  // wallpaper. bgAnimKind says which animated source is the active one.
   const mode = s.bgMode || "static";
-  const useHtml = mode === "animated" && s.bgHtml && s.bgHtml.trim();
-  const useVideo = mode === "animated" && s.bgVideo && s.bgVideo.trim();
-  const useImage = mode === "static" && s.bgImage;
+  const hasHtml = !!(s.bgHtml && s.bgHtml.trim());
+  const hasVideo = !!(s.bgVideo && s.bgVideo.trim());
+  const hasGif = !!s.bgAnimImage;
+  const kind = s.bgAnimKind || (hasHtml ? "html" : hasVideo ? "video" : hasGif ? "gif" : "");
+  const animated = mode === "animated";
+  const useHtml = animated && kind === "html" && hasHtml;
+  const useVideo = animated && kind === "video" && hasVideo;
+  const useGif = animated && kind === "gif" && hasGif;
+  // Animated mode with nothing animated configured falls back to the static image.
+  const useImage = !!s.bgImage && !(useHtml || useVideo || useGif);
+  const imageSrc = useGif ? s.bgAnimImage : s.bgImage;
 
-  updateHtmlWallpaper(useHtml ? s.bgHtml : "");
+  updateHtmlWallpaper(useHtml ? s.bgHtml : "", { reduceMotion: s.bgReduceMotion, fps: s.bgFps });
   updateVideoWallpaper(useVideo ? s.bgVideo : "");
 
   const textRgba = hexToRgba(s.textColor, s.textOpacity);
@@ -155,7 +216,7 @@ function applySettings(settings) {
   const primaryRgba = hexToRgba(s.overlayColor, s.primaryColumnOpacity);
   const sidebarRgba = hexToRgba(s.overlayColor, s.sidebarColumnOpacity);
 
-  const bgImageRule = (useHtml || useVideo) ? "none" : (useImage ? `url("${s.bgImage}")` : "none");
+  const bgImageRule = (useGif || useImage) ? `url("${imageSrc}")` : "none";
 
   style.textContent = `
     body::before {
@@ -256,12 +317,12 @@ function applySettings(settings) {
 }
 
 function loadAndApply() {
-  chrome.storage.local.get(["bgImage", "bgHtml", "bgVideo"], (local) => {
+  chrome.storage.local.get(["bgImage", "bgHtml", "bgVideo", "bgAnimImage", "bgAnimKind"], (local) => {
     chrome.storage.sync.get(DEFAULTS, (items) => {
       const bg = local.bgImage || items.bgImage || "";
       const html = local.bgHtml || "";
       const video = local.bgVideo || "";
-      applySettings({ ...items, bgImage: bg, bgHtml: html, bgVideo: video });
+      applySettings({ ...items, bgImage: bg, bgHtml: html, bgVideo: video, bgAnimImage: local.bgAnimImage || "", bgAnimKind: local.bgAnimKind || "" });
     });
   });
 }

@@ -2,6 +2,8 @@ const DEFAULTS = {
   enabled: true,
   bgMode: "static",
   bgImage: "",
+  bgReduceMotion: true,
+  bgFps: 0,
   blurAmount: 8,
   textColor: "#ffffff",
   textOpacity: 1,
@@ -21,6 +23,13 @@ const DEFAULTS = {
   trendsOpacity: 0,
   whoToFollowOpacity: 0
 };
+
+const BUILTIN_WALLPAPERS = [
+  { id: "hex-zygarde", name: "Hexagons — red (Zygarde)", file: "wallpapers/hex-zygarde.html" },
+  { id: "rain", name: "Rain — blue", file: "wallpapers/rain.html" },
+  { id: "waves", name: "Vertical waves — pink", file: "wallpapers/waves.html" },
+  { id: "squares", name: "Squares — orange", file: "wallpapers/squares.html" }
+];
 
 const SLIDERS = [
   "timelineOpacity", "toolbarMainOpacity", "toolbarReplyOpacity", "toolbarPostOpacity",
@@ -54,17 +63,50 @@ function updatePreview(src) {
   }
 }
 
-function updateHtmlStatus(html) {
+function updateHtmlStatus(local) {
   const el = document.getElementById("htmlStatus");
-  if (html && html.trim()) {
-    el.textContent = "Animated wallpaper loaded (" + Math.round(html.length / 1024) + " KB).";
-  } else {
-    el.textContent = "";
+  const sel = document.getElementById("builtinSelect");
+  const kind = local.bgAnimKind || (local.bgHtml ? "html" : local.bgVideo ? "video" : local.bgAnimImage ? "gif" : "");
+  let text = "";
+  if (kind === "html" && local.bgHtml) {
+    const bi = BUILTIN_WALLPAPERS.find((w) => "builtin:" + w.id === local.bgHtmlName);
+    text = "Active: " + (bi ? bi.name + " (built-in)" : local.bgHtmlName || "custom HTML") + " (" + Math.max(1, Math.round(local.bgHtml.length / 1024)) + " KB).";
+  } else if (kind === "video" && local.bgVideo) {
+    text = "Active: video wallpaper.";
+  } else if (kind === "gif" && local.bgAnimImage) {
+    text = "Active: GIF wallpaper.";
   }
+  el.textContent = text;
+  const builtin = kind === "html" && /^builtin:/.test(local.bgHtmlName || "") ? local.bgHtmlName.slice(8) : "";
+  sel.value = builtin;
 }
 
+function setStatus(msg, bad) {
+  const el = document.getElementById("status");
+  el.style.color = bad ? "#f88" : "#8f8";
+  el.textContent = msg;
+}
+
+// storage.local.set never throws on quota errors; it only sets runtime.lastError.
+function setLocal(values, okMsg) {
+  chrome.storage.local.set(values, () => {
+    if (chrome.runtime.lastError) {
+      setStatus("Could not save: " + chrome.runtime.lastError.message + " (file too large for browser storage?)", true);
+      return;
+    }
+    setStatus(okMsg);
+    chrome.storage.local.get(ANIM_KEYS, updateHtmlStatus);
+  });
+}
+
+const ANIM_KEYS = ["bgHtml", "bgHtmlName", "bgVideo", "bgAnimImage", "bgAnimKind"];
+
 function load() {
-  chrome.storage.local.get(["bgImage", "bgHtml", "bgVideo"], (local) => {
+  const sel = document.getElementById("builtinSelect");
+  if (sel.options.length <= 1) {
+    BUILTIN_WALLPAPERS.forEach((w) => sel.add(new Option(w.name, w.id)));
+  }
+  chrome.storage.local.get(["bgImage", ...ANIM_KEYS], (local) => {
     chrome.storage.sync.get(DEFAULTS, (items) => {
       document.getElementById("enabled").checked = items.enabled !== false;
       const mode = items.bgMode || "static";
@@ -74,7 +116,9 @@ function load() {
       document.getElementById("bgImage").value = bg.startsWith("data:") ? "" : bg;
       document.getElementById("overlayColor").value = items.overlayColor;
       updatePreview(bg);
-      updateHtmlStatus(local.bgHtml || "");
+      updateHtmlStatus(local);
+      document.getElementById("reduceMotion").checked = items.bgReduceMotion !== false;
+      document.getElementById("fpsLimit").value = String(items.bgFps || 0);
 
       SLIDERS.forEach(id => {
         const el = document.getElementById(id);
@@ -96,7 +140,9 @@ function save() {
     bgMode: mode,
     textColor: document.getElementById("textColor").value,
     textOpacity: Number(document.getElementById("textOpacity").value),
-    overlayColor: document.getElementById("overlayColor").value
+    overlayColor: document.getElementById("overlayColor").value,
+    bgReduceMotion: document.getElementById("reduceMotion").checked,
+    bgFps: Number(document.getElementById("fpsLimit").value) || 0
   };
   SLIDERS.forEach(id => {
     const el = document.getElementById(id);
@@ -108,6 +154,7 @@ function save() {
   if (url && !url.startsWith("data:")) {
     chrome.storage.local.set({ bgImage: url }, () => updatePreview(url));
   }
+  document.getElementById("status").style.color = "#8f8";
   document.getElementById("status").textContent = "Saved!";
   setTimeout(() => document.getElementById("status").textContent = "", 1500);
 }
@@ -120,14 +167,35 @@ document.getElementById("file").addEventListener("change", (e) => {
   if (!file) return;
   const reader = new FileReader();
   reader.onload = () => {
-    chrome.storage.local.set({ bgImage: reader.result, bgHtml: "", bgVideo: "" }, () => {
-      document.getElementById("status").textContent = "Background image saved!";
+    // Only the static image changes; animated wallpapers are kept for the other mode.
+    chrome.storage.local.set({ bgImage: reader.result }, () => {
+      if (chrome.runtime.lastError) {
+        setStatus("Could not save: " + chrome.runtime.lastError.message, true);
+        return;
+      }
+      setStatus("Background image saved!");
       document.getElementById("bgImage").value = "";
       updatePreview(reader.result);
-      updateHtmlStatus("");
     });
   };
   reader.readAsDataURL(file);
+});
+
+function switchToAnimated() {
+  updateModeUI("animated");
+  chrome.storage.sync.set({ bgMode: "animated" });
+}
+
+document.getElementById("builtinSelect").addEventListener("change", async (e) => {
+  const w = BUILTIN_WALLPAPERS.find((x) => x.id === e.target.value);
+  if (!w) return;
+  try {
+    const html = await (await fetch(chrome.runtime.getURL(w.file))).text();
+    setLocal({ bgHtml: html, bgHtmlName: "builtin:" + w.id, bgAnimKind: "html" }, "Wallpaper applied: " + w.name);
+    switchToAnimated();
+  } catch (err) {
+    setStatus("Could not load built-in wallpaper: " + err.message, true);
+  }
 });
 
 document.getElementById("htmlFile").addEventListener("change", (e) => {
@@ -136,25 +204,21 @@ document.getElementById("htmlFile").addEventListener("change", (e) => {
   const reader = new FileReader();
   const isVideo = file.type.startsWith("video/") || /\.(mp4|webm)$/i.test(file.name);
   const isHtml = file.type === "text/html" || /\.html?$/i.test(file.name);
+  const isGif = file.type === "image/gif" || /\.gif$/i.test(file.name);
+  if (!isVideo && !isHtml && !isGif) {
+    setStatus("Unsupported file type. Use .html, .gif, .mp4 or .webm.", true);
+    return;
+  }
 
   reader.onload = () => {
     if (isVideo) {
-      chrome.storage.local.set({ bgVideo: reader.result, bgHtml: "", bgImage: "" }, () => {
-        document.getElementById("status").textContent = "Video wallpaper saved!";
-        updateHtmlStatus("Video loaded");
-      });
+      setLocal({ bgVideo: reader.result, bgAnimKind: "video" }, "Video wallpaper saved!");
     } else if (isHtml) {
-      chrome.storage.local.set({ bgHtml: reader.result, bgImage: "", bgVideo: "" }, () => {
-        document.getElementById("status").textContent = "HTML wallpaper saved!";
-        updateHtmlStatus(reader.result);
-      });
+      setLocal({ bgHtml: reader.result, bgHtmlName: file.name, bgAnimKind: "html" }, "HTML wallpaper saved!");
     } else {
-      // Treat as image (GIF etc.)
-      chrome.storage.local.set({ bgImage: reader.result, bgHtml: "", bgVideo: "" }, () => {
-        document.getElementById("status").textContent = "Animated image saved!";
-        updatePreview(reader.result);
-      });
+      setLocal({ bgAnimImage: reader.result, bgAnimKind: "gif" }, "GIF wallpaper saved!");
     }
+    switchToAnimated();
   };
   if (isHtml) reader.readAsText(file);
   else reader.readAsDataURL(file);
@@ -170,12 +234,16 @@ document.getElementById("clear").addEventListener("click", () => {
 });
 
 document.getElementById("clearHtml").addEventListener("click", () => {
-  chrome.storage.local.set({ bgHtml: "", bgVideo: "" }, () => {
-    document.getElementById("status").textContent = "Animated wallpaper cleared.";
+  chrome.storage.local.remove(ANIM_KEYS, () => {
+    setStatus("Animated wallpaper cleared.");
     document.getElementById("htmlFile").value = "";
-    updateHtmlStatus("");
+    document.getElementById("builtinSelect").value = "";
+    updateHtmlStatus({});
   });
 });
+
+document.getElementById("reduceMotion").addEventListener("change", save);
+document.getElementById("fpsLimit").addEventListener("change", save);
 
 SLIDERS.forEach(id => {
   const el = document.getElementById(id);

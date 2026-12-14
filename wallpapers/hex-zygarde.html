@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Hex Wallpaper - Zygarde Style (corrigido)</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #000; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+// ==================== PARÂMETROS AJUSTÁVEIS ====================
+// Tamanho do hexágono (raio do centro até o vértice). Maior = hexágonos maiores.
+const HEX_SIZE = 104;
+
+// Velocidade do fade (quanto maior, mais rápido aparecem/somem).
+// Valores entre 0.001 e 0.02 costumam ficar bons.
+const FADE_SPEED_MIN = 0.0005;
+const FADE_SPEED_MAX = 0.001;
+
+// Faixa de opacidade (0 = totalmente transparente, 1 = totalmente opaco).
+// Os hexágonos vão oscilar entre esses valores.
+const OPACITY_MIN = 0.05;
+const OPACITY_MAX = 0.75;
+
+// Cor dos hexágonos (sempre vermelho puro, a variação vem da opacidade)
+const HEX_COLOR = '#FF0000';
+// =================================================================
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+// Geometria correta para hexágonos flat-top (lados horizontais no topo/baixo)
+const width = HEX_SIZE * 2;
+const height = Math.sqrt(3) * HEX_SIZE;
+const horizDist = width * 0.75;   // distância horizontal entre centros
+const vertDist = height;          // distância vertical entre centros
+
+const hexes = [];
+
+function resize() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+  generateHexes();
+}
+window.addEventListener('resize', resize);
+
+function generateHexes() {
+  hexes.length = 0;
+  const cols = Math.ceil(canvas.width / horizDist) + 3;
+  const rows = Math.ceil(canvas.height / vertDist) + 3;
+
+  for (let col = -2; col < cols; col++) {
+    for (let row = -2; row < rows; row++) {
+      const x = col * horizDist;
+      const y = row * vertDist + (col % 2 === 0 ? 0 : vertDist / 2);
+
+      hexes.push({
+        x, y,
+        opacity: OPACITY_MIN + Math.random() * (OPACITY_MAX - OPACITY_MIN),
+        targetOpacity: OPACITY_MIN + Math.random() * (OPACITY_MAX - OPACITY_MIN),
+        speed: FADE_SPEED_MIN + Math.random() * (FADE_SPEED_MAX - FADE_SPEED_MIN)
+      });
+    }
+  }
+}
+
+// Desenha um hexágono flat-top
+function drawHex(x, y, size, alpha) {
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) {
+    const angle = (Math.PI / 3) * i; // 0°, 60°, 120°... → flat-top
+    const px = x + size * Math.cos(angle);
+    const py = y + size * Math.sin(angle);
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = HEX_COLOR;
+  ctx.fill();
+  ctx.globalAlpha = 1;
+}
+
+// Fundo com gradiente semelhante ao seu (vermelho nas laterais, quase preto no centro)
+function drawBackground() {
+  const grd = ctx.createLinearGradient(0, 0, canvas.width, 0);
+  grd.addColorStop(0.00, '#FF0000');
+  grd.addColorStop(0.42, '#550000');
+  grd.addColorStop(0.50, '#0a0000');
+  grd.addColorStop(0.58, '#550000');
+  grd.addColorStop(1.00, '#FF0000');
+  ctx.fillStyle = grd;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+}
+
+function animate() {
+  drawBackground();
+
+  for (const h of hexes) {
+    // Move a opacidade em direção ao alvo
+    const diff = h.targetOpacity - h.opacity;
+    h.opacity += diff * h.speed * 60; // *60 para compensar o requestAnimationFrame
+
+    // Quando chega perto do alvo, escolhe um novo
+    if (Math.abs(diff) < 0.015) {
+      h.targetOpacity = OPACITY_MIN + Math.random() * (OPACITY_MAX - OPACITY_MIN);
+      h.speed = FADE_SPEED_MIN + Math.random() * (FADE_SPEED_MAX - FADE_SPEED_MIN);
+    }
+
+    // Garante que não saia dos limites
+    h.opacity = Math.max(0, Math.min(1, h.opacity));
+
+    drawHex(h.x, h.y, HEX_SIZE, h.opacity);
+  }
+
+  requestAnimationFrame(animate);
+}
+
+// Inicializa
+resize();
+animate();
+</script>
+</body>
+</html>

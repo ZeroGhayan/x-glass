@@ -29,7 +29,7 @@ Arquivos `.crx` podem ser gerados pelo Chrome (botão “Empacotar extensão” 
 
 1. Clique no ícone da extensão (ou abra as Opções).
 2. **Imagem**: selecione um arquivo local ou cole uma URL.
-3. **Papel de parede HTML animado**: nas Opções, envie um arquivo `.html` auto-contido (com CSS/JS embutidos). Ele será exibido em um iframe de fundo em tela cheia.
+3. **Papel de parede animado**: nas Opções, escolha o modo **Animated** e selecione um dos papéis de parede HTML embutidos (hexágonos, chuva, ondas, quadrados) ou importe o seu próprio `.html` auto-contido (também aceita GIF e MP4/WebM). O HTML roda numa página isolada (sandbox), nunca dentro do X.
 4. Ajuste opacidade dos cards, sidebar, navegação e cor do texto.
 5. As mudanças aplicam na hora nas abas do X.
 
@@ -37,9 +37,10 @@ A imagem ou o HTML fica salvo apenas no seu navegador (não é enviado para luga
 
 ### Dicas para HTML wallpapers
 
-- Prefira arquivos auto-contidos (CSS e JS inline ou em data URLs).
-- Recursos externos com caminhos relativos podem não carregar dentro do iframe.
+- O arquivo precisa ser auto-contido: CSS e JS inline; imagens como `data:` URLs. Rede, `eval` e recursos externos ficam bloqueados.
+- A animação é pausada com a aba oculta e (opcional) quando o sistema pede movimento reduzido; dá para limitar a 30 ou 15 FPS.
 - O iframe tem `pointer-events: none`, então não interfere com a interação no X.
+- Detalhes técnicos: `HTML_WALLPAPERS.md`.
 
 ## Permissões
 
