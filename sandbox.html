@@ -2,21 +2,16 @@
 <html>
 <head>
   <meta charset="utf-8">
+  <title>X Glass wallpaper sandbox</title>
   <style>
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
+    iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; background: #000; }
   </style>
 </head>
 <body>
-<script>
-window.addEventListener("message", (event) => {
-  if (!event.data || event.data.type !== "x-glass-html") return;
-  const html = event.data.html || "";
-  if (!html.trim()) return;
-
-  document.open();
-  document.write(html);
-  document.close();
-});
-</script>
+  <!-- Nested frame that actually runs the user's wallpaper HTML (srcdoc).
+       It inherits this page's restrictive sandbox CSP (see manifest.json). -->
+  <iframe id="inner" sandbox="allow-scripts"></iframe>
+  <script src="sandbox.js"></script>
 </body>
 </html>
